@@ -417,12 +417,20 @@ class file_list {
 
   //==========================================================================
   void partition_files() {
-    m_local_files.clear();
-    auto local_files = m_comm.make_ygm_ptr(m_local_files);
+    using file_weight = std::uintmax_t;
+    using rank_load   = std::pair<file_weight, int>;
+    using load_queue  = std::priority_queue<rank_load, std::vector<rank_load>,
+                                            std::greater<rank_load>>;
 
-    auto assign_files = [&](accessibility_tag scope, int rank_count,
-                            auto rank_at) {
-      std::vector<std::pair<std::uintmax_t, const stdfs::path*>> files;
+    struct file_assignment {
+      std::vector<stdfs::path> paths;
+      file_weight             load{0};
+    };
+    file_assignment local_assignment;
+    auto            destination = m_comm.make_ygm_ptr(local_assignment);
+
+    auto assign_files = [&](accessibility_tag scope, load_queue& loads) {
+      std::vector<std::pair<file_weight, const stdfs::path*>> files;
       for (const auto& [path, accessibility] : m_paths) {
         if (accessibility != scope) {
           continue;
@@ -444,36 +452,48 @@ class file_list {
           [](const auto& a, const auto& b) { return a.first > b.first; });
 
       // Assign larger files first to the least-loaded eligible rank.
-      using rank_load = std::pair<std::uintmax_t, int>;
-      std::priority_queue<rank_load, std::vector<rank_load>,
-                          std::greater<rank_load>>
-          loads;
-      for (int rank = 0; rank < rank_count; ++rank) {
-        loads.emplace(0, rank_at(rank));
-      }
       for (const auto& [size, path] : files) {
         auto [load, rank] = loads.top();
         loads.pop();
         m_comm.async(
             rank,
-            [](ygm::ygm_ptr<std::vector<stdfs::path>> destination,
-               const std::string& path) { destination->emplace_back(path); },
-            local_files, path->string());
+            [](ygm::ygm_ptr<file_assignment> assignment,
+               const std::string& path, file_weight size) {
+              assignment->paths.emplace_back(path);
+              assignment->load += size;
+            },
+            destination, path->string(), size);
         loads.emplace(load + size, rank);
       }
     };
 
-    if (m_comm.rank0()) {
-      assign_files(accessibility_tag::distributed, m_comm.size(),
-                   [](int rank) { return rank; });
-    }
+    // Place restricted files first, using only ranks on the discovering node.
     if (m_comm.layout().local_id() == 0) {
-      const auto& local_ranks = m_comm.layout().local_ranks();
-      assign_files(accessibility_tag::local, m_comm.layout().local_size(),
-                   [&local_ranks](int index) { return local_ranks[index]; });
+      load_queue loads;
+      for (int rank : m_comm.layout().local_ranks()) {
+        loads.emplace(0, rank);
+      }
+      assign_files(accessibility_tag::local, loads);
+    }
+
+    // Finish delivering node-local assignments before gathering their weights.
+    m_comm.barrier();
+    std::vector<file_weight> node_local_loads(m_comm.rank0() ? m_comm.size() : 0);
+    const auto load_type = ygm::detail::mpi_typeof(file_weight{});
+    YGM_ASSERT_MPI(MPI_Gather(&local_assignment.load, 1, load_type,
+                              node_local_loads.data(), 1, load_type, 0,
+                              m_comm.get_mpi_comm()));
+
+    if (m_comm.rank0()) {
+      load_queue loads;
+      for (int rank = 0; rank < m_comm.size(); ++rank) {
+        loads.emplace(node_local_loads[rank], rank);
+      }
+      assign_files(accessibility_tag::distributed, loads);
     }
     // Deliver all assignments before returning to the caller.
     m_comm.barrier();
+    m_local_files = std::move(local_assignment.paths);
   }
 
  private:

@@ -30,7 +30,8 @@ is executed on every line of text within the files. As an example, the following
   long_line_count = ygm::sum(long_line_count, world);
 
 Construct the line parser collectively. Its ``file_list`` assigns whole files by size to balance work among eligible
-ranks. Shared files can go to any rank; paths prefixed with ``local://`` stay on the node that discovered them.
+ranks. It assigns ``local://`` files to ranks on the node that discovered them first, then assigns shared files to
+the least-loaded ranks across the communicator, taking their node-local assignments into account.
 A single large file is read by one rank. Iteration and ``for_all`` read the calling rank's assignments without
 repartitioning. Records must still fit on a single line.
 

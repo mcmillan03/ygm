@@ -5,11 +5,14 @@
 
 #undef NDEBUG
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 #include <ygm/comm.hpp>
 #include <ygm/container/counting_set.hpp>
+#include <ygm/io/find_files.hpp>
 #include <ygm/io/line_parser.hpp>
 
 namespace fs = std::filesystem;
@@ -17,6 +20,7 @@ namespace fs = std::filesystem;
 void test_line_parser_files(ygm::comm&, const std::vector<std::string>&);
 void test_line_parser_directory(ygm::comm&, const std::string&, size_t);
 void test_whole_file_assignment(ygm::comm&);
+void test_mixed_file_assignment(ygm::comm&);
 
 int main(int argc, char** argv) {
   ygm::comm world(&argc, &argv);
@@ -50,6 +54,7 @@ int main(int argc, char** argv) {
   }
 
   test_whole_file_assignment(world);
+  test_mixed_file_assignment(world);
 
   // A custom checker can reject a file that the default checker would read.
   {
@@ -95,6 +100,32 @@ void test_whole_file_assignment(ygm::comm& comm) {
   YGM_ASSERT_RELEASE(ygm::sum(local_count, comm) == record_count);
   YGM_ASSERT_RELEASE(ygm::sum<int>(local_count != 0, comm) == 1);
   if (comm.rank0()) fs::remove(path);
+}
+
+void test_mixed_file_assignment(ygm::comm& comm) {
+  const std::string local = "data/loremipsum_large.txt";
+  const std::string shared_a = "data/loremipsum/loremipsum_0.txt";
+  const std::string shared_b = "data/short.txt";
+  std::vector<std::string> inputs{shared_a, shared_b};
+  // Only the first node discovers the large node-local file, even if the
+  // fixture directory itself is on a shared filesystem.
+  if (comm.rank0()) inputs.push_back("local://" + local);
+
+  const ygm::io::file_list files(comm, inputs, false);
+  const auto& assigned = files.local_files();
+  const auto local_count = std::count(assigned.begin(), assigned.end(), local);
+  const auto count_a = std::count(assigned.begin(), assigned.end(), shared_a);
+  const auto count_b = std::count(assigned.begin(), assigned.end(), shared_b);
+  YGM_ASSERT_RELEASE(local_count == (comm.rank0() ? 1 : 0));
+  YGM_ASSERT_RELEASE(ygm::sum(count_a, comm) == 1);
+  YGM_ASSERT_RELEASE(ygm::sum(count_b, comm) == 1);
+  if (comm.size() > 1 && comm.rank0()) {
+    // Both shared files together are smaller than rank 0's node-local file.
+    YGM_ASSERT_RELEASE(count_a + count_b == 0);
+  }
+  if (comm.size() > 2) {
+    YGM_ASSERT_RELEASE(count_a + count_b <= 1);
+  }
 }
 
 void test_line_parser_files(ygm::comm&                      comm,
