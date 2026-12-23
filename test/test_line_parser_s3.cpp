@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
 
     // test_line_parser_s3_prefix(world, *filesystem,
     // "s3://ygm/test/data/loremipsum", 270);
-    test_line_parser_s3_prefix(world, *filesystem,
+    test_line_parser_s3_prefix(world, filesystem,
                                "s3://ygm/test/data/loremipsum/", 270);
   }
 
@@ -157,8 +157,8 @@ void test_line_parser_s3_objects(
               return arrow::Status::Invalid("Expected an S3 URI: ", uri);
             }
             // Arrow expects bucket/key, not s3://bucket/key.
-            ARROW_ASSIGN_OR_RAISE(
-                auto file, filesystem->OpenInputFile(uri.substr(scheme.size())));
+            ARROW_ASSIGN_OR_RAISE(auto file, filesystem->OpenInputFile(
+                                                 uri.substr(scheme.size())));
             ARROW_ASSIGN_OR_RAISE(auto size, file->GetSize());
             ARROW_ASSIGN_OR_RAISE(auto contents, file->Read(size));
             ARROW_RETURN_NOT_OK(file->Close());

@@ -65,7 +65,7 @@ inline std::vector<std::pair<stdfs::path, accessibility_tag>> find_files(
     }
     if (good_file_checker) {
       if (!good_file_checker(p)) {
-        comm.out("WARNING: fails good_file_checker: ", p);
+        comm.cout("WARNING: fails good_file_checker: ", p);
         return false;
       }
     }
@@ -185,7 +185,7 @@ inline std::vector<s3_object_info> find_s3_uris(
   auto matches_extension = [&extension](const std::string& key) {
     return extension.empty() || key.ends_with(extension);
   };
-  constexpr std::string_view s3_scheme = "s3://";
+  constexpr std::string_view  s3_scheme = "s3://";
   std::vector<s3_object_info> found_objects;
   found_objects.reserve(s3_uris.size());
   for (const auto& uri : s3_uris) {
@@ -279,8 +279,9 @@ inline std::vector<s3_object_info> find_s3_uris(
     auto id = [](const s3_object_info& object) {
       return std::tie(object.bucket, object.key);
     };
-    std::stable_sort(found_objects.begin(), found_objects.end(),
-                     [&](const auto& a, const auto& b) { return id(a) < id(b); });
+    std::stable_sort(
+        found_objects.begin(), found_objects.end(),
+        [&](const auto& a, const auto& b) { return id(a) < id(b); });
     found_objects.erase(std::unique(found_objects.begin(), found_objects.end(),
                                     [&](const auto& a, const auto& b) {
                                       return id(a) == id(b);
@@ -318,11 +319,12 @@ class file_list {
 
 #ifdef BUILD_ARROW
   //==========================================================================
-  /// Each rank supplies a non-null filesystem and shares ownership with this list.
+  /// Each rank supplies a non-null filesystem and shares ownership with this
+  /// list.
   /// @todo missing user-defined good_s3_object_checker
-  file_list(ygm::comm& world,
+  file_list(ygm::comm&                               world,
             std::shared_ptr<arrow::fs::S3FileSystem> filesystem,
-            const std::vector<std::string>& paths_or_uris,
+            const std::vector<std::string>&          paths_or_uris,
             bool recursive = false, bool remove_duplicates = false,
             const std::string&                             extension = "",
             const std::function<bool(const stdfs::path&)>& good_file_checker =
@@ -346,7 +348,7 @@ class file_list {
                          extension, good_file_checker);
     if (world.rank0()) {
       m_s3_objects = find_s3_uris(world, *m_s3_filesystem, s3_uris, recursive,
-                                 remove_duplicates, extension);
+                                  remove_duplicates, extension);
     }
     // Balance the two sources independently, with fresh rank loads for each.
     /// @todo Consider balancing work across files and S3 objects.
@@ -356,7 +358,9 @@ class file_list {
   }
 
   /// Borrowed filesystem, or nullptr for a filesystem-only list.
-  arrow::fs::S3FileSystem* s3_filesystem() const { return m_s3_filesystem.get(); }
+  arrow::fs::S3FileSystem* s3_filesystem() const {
+    return m_s3_filesystem.get();
+  }
 
   /// S3 metadata in discovery order, populated only on rank 0.
   const std::vector<s3_object_info>& s3_objects() const { return m_s3_objects; }
@@ -375,16 +379,16 @@ class file_list {
       // Process largest objects first and assign each to the least-loaded rank.
       const auto weight = [](const s3_object_info& object) {
         // Give unknown sizes and empty objects a nonzero scheduling weight.
-        return static_cast<std::uintmax_t>(std::max<std::int64_t>(1, object.size));
+        return static_cast<std::uintmax_t>(
+            std::max<std::int64_t>(1, object.size));
       };
       std::vector<const s3_object_info*> objects;
       objects.reserve(m_s3_objects.size());
       for (const auto& object : m_s3_objects) {
         objects.push_back(&object);
       }
-      std::stable_sort(objects.begin(), objects.end(), [&](auto a, auto b) {
-        return weight(*a) > weight(*b);
-      });
+      std::stable_sort(objects.begin(), objects.end(),
+                       [&](auto a, auto b) { return weight(*a) > weight(*b); });
 
       using rank_load = std::pair<std::uintmax_t, int>;
       std::priority_queue<rank_load, std::vector<rank_load>,
@@ -400,7 +404,9 @@ class file_list {
             rank,
             [](ygm::ygm_ptr<std::vector<s3_object_info>> destination,
                const std::string& bucket, const std::string& key,
-               std::int64_t size) { destination->push_back({bucket, key, size}); },
+               std::int64_t size) {
+              destination->push_back({bucket, key, size});
+            },
             local_objects, object->bucket, object->key, object->size);
         loads.emplace(load + weight(*object), rank);
       }
@@ -477,8 +483,8 @@ class file_list {
 
 #ifdef BUILD_ARROW
   std::shared_ptr<arrow::fs::S3FileSystem> m_s3_filesystem;
-  std::vector<s3_object_info>             m_s3_objects;
-  std::vector<s3_object_info>             m_local_s3_objects;
+  std::vector<s3_object_info>              m_s3_objects;
+  std::vector<s3_object_info>              m_local_s3_objects;
 #endif  // BUILD_ARROW
 };
 
