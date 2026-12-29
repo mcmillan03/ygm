@@ -96,6 +96,12 @@ if (Arrow_FOUND AND Parquet_FOUND)
     add_ygm_test(test_parquet_reader)
     link_arrow_parquet(MPI_test_parquet_reader)
 
+    add_ygm_test(test_line_parser_s3)
+    link_arrow_parquet(MPI_test_line_parser_s3)
+
+    add_ygm_test(test_parquet_parser_s3)
+    link_arrow_parquet(MPI_test_parquet_parser_s3)
+
     # Manual S3 integration test: requires a bucket, region, and credentials.
     # Do not register with CTest, which must run without external S3 access.
     add_executable(MPI_test_s3_parquet_reader test_s3_parquet_reader.cpp)

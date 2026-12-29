@@ -49,9 +49,10 @@ the resulting non-null ``std::shared_ptr<arrow::fs::S3FileSystem>``. The parser 
 but its iterators must not outlive the parser. Destroy all parsers and iterators, close any open S3 streams, and
 release any remaining filesystem owners before calling
 ``arrow::fs::FinalizeS3()``. The parser's ``file_list`` discovers S3 objects on rank 0 and assigns whole objects by
-size, independently of filesystem file assignments. A URI ending in ``/`` selects objects under that prefix;
-``recursive`` controls whether nested keys are included. Both range iteration and ``for_all`` read the assigned files
-and objects.
+size, independently of filesystem file assignments. A URI ending in ``/`` selects objects under that prefix. Without
+a trailing slash, an exact object (including a zero-byte file) takes precedence. If there is no exact file, the parser
+appends ``/`` and lists the prefix. ``recursive`` controls whether nested keys are included. Both range iteration and
+``for_all`` read the assigned files and objects.
 
 YGM has parsers (often built on top of the ``ygm::io::line_parser``) for when data is provided in specific formats. These
 function in much the same way as the ``line_parser``, but do not require as much manual parsing of individual lines.

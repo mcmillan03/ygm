@@ -5,13 +5,10 @@
 
 #pragma once
 
-#include <cstddef>
 #include <cstdlib>
 #include <exception>
 #include <memory>
-#include <optional>
 #include <string>
-#include <vector>
 
 #include <arrow/filesystem/s3fs.h>
 #include <arrow/result.h>

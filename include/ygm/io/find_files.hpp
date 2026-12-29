@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <memory>
 #include <queue>
@@ -161,14 +160,16 @@ struct s3_object_info {
 };
 
 /**
- * @brief Find S3 objects from URIs naming objects or trailing-slash prefixes.
+ * @brief Find S3 objects from URIs naming objects or prefixes.
  *
  * @param world Communicator used for rank-labelled output and warnings.
  * @param filesystem Initialized S3 filesystem with access to the requested
  * buckets.
  * @param s3_uris URIs of the form s3://<bucket_name>/<object_key>. The bucket
  * and key must be nonempty, and the key cannot start with '/'. URIs can refer
- * to different buckets. A key ending in '/' is treated as a prefix.
+ * to different buckets. A trailing '/' selects a prefix directly. Otherwise,
+ * an exact file match (including an empty file) takes precedence; if no file
+ * exists, append '/' and list the prefix.
  * @param recursive Include nested objects when expanding prefixes.
  * @param remove_duplicates Sort and deduplicate by bucket and key.
  * @param extension Literal, case-sensitive suffix filter; empty disables it.
@@ -203,67 +204,72 @@ inline std::vector<s3_object_info> find_s3_uris(
         uri.substr(s3_scheme.size(), separator - s3_scheme.size());
     const auto object_key = uri.substr(separator + 1);
     // Arrow expects bucket/key, without the s3:// scheme.
-    const std::string object_path = bucket_name + "/" + object_key;
+    std::string object_path = bucket_name + "/" + object_key;
     try {
-      if (object_key.ends_with('/')) {
-        arrow::fs::FileSelector selector;
-        selector.base_dir        = object_path;
-        selector.recursive       = recursive;
-        selector.allow_not_found = true;
-        auto objects_result      = filesystem.GetFileInfo(selector);
-        if (!objects_result.ok()) {
-          world.cerr("WARNING: Could not list S3 prefix s3://", object_path,
-                     ": ", objects_result.status().ToString());
+      if (!object_path.ends_with('/')) {
+        const auto info = filesystem.GetFileInfo(object_path);
+        if (!info.ok()) {
+          world.cerr("WARNING: Could not verify s3://", object_path, ": ",
+                     info.status().ToString());
           all_found = false;
           continue;
         }
+        if (info->IsFile()) {
+          // Filter the exact object after lookup: a prefix name need not
+          // match the suffix required of its contents.
+          if (matches_extension(object_key)) {
+            world.cout("s3://", object_path, " (", info->size(), " bytes)");
+            found_objects.push_back({bucket_name, object_key, info->size()});
+          }
+          continue;
+        }
+        // Arrow can report an implicit prefix as Directory, even if there
+        // is no exact object at this key.
+        if (!info->IsDirectory() &&
+            info->type() != arrow::fs::FileType::NotFound) {
+          world.cerr("WARNING: S3 path is not a readable object: s3://",
+                     object_path);
+          all_found = false;
+          continue;
+        }
+        object_path += '/';  // Maybe object is a 'directory'.
+      }
 
-        auto& objects = *objects_result;
+      arrow::fs::FileSelector selector;
+      selector.base_dir        = object_path;
+      selector.recursive       = recursive;
+      selector.allow_not_found = true;
+      auto objects_result      = filesystem.GetFileInfo(selector);
+      if (!objects_result.ok()) {
+          world.cerr("WARNING: Could not list S3 prefix s3://", object_path,
+                     ": ", objects_result.status().ToString());
+        all_found = false;
+        continue;
+      }
+
+      auto& objects = *objects_result;
         std::sort(objects.begin(), objects.end(),
                   arrow::fs::FileInfo::ByPath());
-        bool matched = false;
-        for (const auto& object : objects) {
-          // Arrow may also return synthetic directories. Match the complete
-          // requested prefix, including '/', rather than a similar key name.
-          if (object.IsFile() && object.path().starts_with(object_path) &&
-              (recursive || object.path().find('/', object_path.size()) ==
-                                std::string::npos) &&
-              matches_extension(object.path())) {
-            world.cout("s3://", object.path(), " (", object.size(), " bytes)");
+      bool matched = false;
+      for (const auto& object : objects) {
+        // Arrow may also return synthetic directories. Match the complete
+        // requested prefix, including '/', rather than a similar key name.
+        if (object.IsFile() && object.path().starts_with(object_path) &&
+            (recursive || object.path().find('/', object_path.size()) ==
+                              std::string::npos) &&
+            matches_extension(object.path())) {
+          world.cout("s3://", object.path(), " (", object.size(), " bytes)");
             found_objects.push_back(
                 {bucket_name, object.path().substr(bucket_name.size() + 1),
-                 object.size()});
-            matched = true;
-          }
+                                   object.size()});
+          matched = true;
         }
-        if (!matched) {
-          world.cerr("WARNING: No objects found with S3 prefix s3://",
-                     object_path, extension.empty() ? "" : " and extension ",
-                     extension);
-          all_found = false;
-        }
-        continue;
       }
-
-      // Explicit keys excluded by the filter do not require an S3 lookup.
-      if (!matches_extension(object_key)) {
-        continue;
-      }
-      auto info_result = filesystem.GetFileInfo(object_path);
-      if (!info_result.ok()) {
-        world.cerr("WARNING: Could not verify s3://", object_path, ": ",
-                   info_result.status().ToString());
+      if (!matched) {
+        world.cerr("WARNING: No objects found with S3 prefix s3://",
+                   object_path, extension.empty() ? "" : " and extension ",
+                   extension);
         all_found = false;
-      } else if (info_result->type() == arrow::fs::FileType::NotFound) {
-        world.cerr("WARNING: S3 object not found: s3://", object_path);
-        all_found = false;
-      } else if (!info_result->IsFile()) {
-        world.cerr("WARNING: S3 path is not a readable object: s3://",
-                   object_path);
-        all_found = false;
-      } else {
-        world.cout("s3://", object_path, " (", info_result->size(), " bytes)");
-        found_objects.push_back({bucket_name, object_key, info_result->size()});
       }
     } catch (const std::exception& error) {
       world.cerr("WARNING: Could not verify s3://", object_path, ": ",
@@ -424,7 +430,7 @@ class file_list {
 
     struct file_assignment {
       std::vector<stdfs::path> paths;
-      file_weight             load{0};
+      file_weight              load{0};
     };
     file_assignment local_assignment;
     auto            destination = m_comm.make_ygm_ptr(local_assignment);
@@ -479,7 +485,7 @@ class file_list {
     // Finish delivering node-local assignments before gathering their weights.
     m_comm.barrier();
     std::vector<file_weight> node_local_loads(m_comm.rank0() ? m_comm.size() : 0);
-    const auto load_type = ygm::detail::mpi_typeof(file_weight{});
+    const auto               load_type = ygm::detail::mpi_typeof(file_weight{});
     YGM_ASSERT_MPI(MPI_Gather(&local_assignment.load, 1, load_type,
                               node_local_loads.data(), 1, load_type, 0,
                               m_comm.get_mpi_comm()));

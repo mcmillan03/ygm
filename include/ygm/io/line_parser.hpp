@@ -9,7 +9,6 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <iostream>
 #include <iterator>
 #include <locale>
 #include <memory>
@@ -76,9 +75,9 @@ class line_parser : public ygm::container::detail::base_iteration_value<
    *
    * @todo Replace extension with a regular expression that needs to be satisfied.
    */
-  line_parser(ygm::comm& comm,
+  line_parser(ygm::comm&                               comm,
               std::shared_ptr<arrow::fs::S3FileSystem> filesystem,
-              const std::vector<std::string>& paths_or_uris,
+              const std::vector<std::string>&          paths_or_uris,
               bool recursive = false, bool remove_duplicates = true,
               const std::string&                             extension = "",
               const std::function<bool(const stdfs::path&)>& good_file_checker =

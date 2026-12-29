@@ -8,7 +8,6 @@
 #include <arrow/buffer.h>
 #include <arrow/io/interfaces.h>
 #include <arrow/result.h>
-#include <filesystem>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -20,8 +19,6 @@
 #include <ygm/container/counting_set.hpp>
 #include <ygm/io/line_parser.hpp>
 #include "s3_test_utils.hpp"
-
-namespace fs = std::filesystem;
 
 void test_line_parser_s3_objects(
     ygm::comm&, const std::shared_ptr<arrow::fs::S3FileSystem>&,
@@ -83,8 +80,8 @@ int main(int argc, char** argv) {
          "s3://ygm/test/data/loremipsum/loremipsum_4.txt",
          "s3://ygm/test/data/loremipsum_large.txt"});
 
-    // test_line_parser_s3_prefix(world, *filesystem,
-    // "s3://ygm/test/data/loremipsum", 270);
+    test_line_parser_s3_prefix(world, filesystem,
+                               "s3://ygm/test/data/loremipsum", 270);
     test_line_parser_s3_prefix(world, filesystem,
                                "s3://ygm/test/data/loremipsum/", 270);
   }

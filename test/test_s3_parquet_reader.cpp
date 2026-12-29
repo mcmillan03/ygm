@@ -186,15 +186,16 @@ int main(int argc, char** argv) {
     }
     world.cout("Usage: ", argv[0],
                " [-r] [-d] [-e <extension>] <bucket> <key-or-prefix> ...");
-    world.cout("-r: recurse into prefixes ending in /. ",
+    world.cout("-r: recurse into prefixes. ",
                "-d: sort and remove duplicate keys. ",
                "-e: literal, case-sensitive suffix (e.g. .parquet); ",
                "an empty suffix or no -e disables filtering.");
     world.cout("Options may appear before or after positional arguments. ",
                "Use -- to stop option parsing. Use --help to show this help.");
     world.cout("Use bucket-relative keys without s3:// or a leading slash. ",
-               "A trailing / expands a prefix; without -r, only its direct ",
-               "objects are included. Argument order and duplicates are ",
+               "A trailing / selects a prefix directly; otherwise an exact ",
+               "object is tried first. Without -r, only direct objects are ",
+               "included. Argument order and duplicates are ",
                "preserved unless -d is supplied.");
     world.cout("Set S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY; ",
                "set S3_SESSION_TOKEN for temporary credentials. ",
